@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Generate boilerplate files using DeepSeek — saves Claude output tokens."""
+import argparse
+import os
+import pathlib
+import sys
+
+from openai import OpenAI
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Generate boilerplate files with DeepSeek."
+    )
+    parser.add_argument("--spec", required=True, help="What to generate (plain English)")
+    parser.add_argument(
+        "--context",
+        nargs="*",
+        default=[],
+        help="Reference files to use as context (optional)",
+    )
+    parser.add_argument("--target", required=True, help="Output file path to write")
+    parser.add_argument(
+        "--model", default="deepseek-v4-flash", help="DeepSeek model (default: deepseek-v4-flash)"
+    )
+    args = parser.parse_args()
+
+    api_key = os.environ.get("DEEPSEEK_API_KEY")
+    if not api_key:
+        print("Error: DEEPSEEK_API_KEY environment variable not set.", file=sys.stderr)
+        print("Get a key at https://platform.deepseek.com/api-keys", file=sys.stderr)
+        sys.exit(1)
+
+    client = OpenAI(
+        api_key=api_key,
+        base_url="https://api.deepseek.com",
+    )
+
+    context_blocks = []
+    for path in args.context:
+        try:
+            content = pathlib.Path(path).read_text()
+            context_blocks.append(f"<reference path='{path}'>\n{content}\n</reference>")
+        except FileNotFoundError:
+            print(f"Warning: {path} not found, skipping.", file=sys.stderr)
+        except Exception as e:
+            print(f"Warning: could not read {path}: {e}", file=sys.stderr)
+
+    # Put context first to benefit from prefix caching on repeated calls
+    context_str = "\n\n".join(context_blocks)
+    if context_str:
+        user_prompt = (
+            f"{context_str}\n\n"
+            f"Generate: {args.spec}\n\n"
+            "Output only the file content — no explanation, no markdown fences, no commentary."
+        )
+    else:
+        user_prompt = (
+            f"Generate: {args.spec}\n\n"
+            "Output only the file content — no explanation, no markdown fences, no commentary."
+        )
+
+    resp = client.chat.completions.create(
+        model=args.model,
+        messages=[
+            {
+                "role": "system",
+                "content": (
+                    "You are a precise code generator. "
+                    "Output only the requested file content — "
+                    "no explanations, no markdown code fences, no commentary."
+                ),
+            },
+            {"role": "user", "content": user_prompt},
+        ],
+        max_tokens=16384,
+    )
+
+    output = resp.choices[0].message.content
+
+    # Strip accidental markdown fences if the model adds them anyway
+    if output.startswith("```"):
+        lines = output.splitlines()
+        # Drop first and last fence lines
+        output = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+
+    target = pathlib.Path(args.target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(output)
+    print(f"Written to {args.target}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

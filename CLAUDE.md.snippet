@@ -1,0 +1,67 @@
+## DeepSeek Worker — Token Delegation Rules
+
+These tools delegate I/O-heavy tasks to DeepSeek so Claude handles only reasoning.
+All three tools are on PATH after running `setup.sh` from the deepseek-worker repo.
+
+**The rule: Thinking → Claude. I/O → DeepSeek.**
+
+---
+
+### `ask-deepseek` — bulk file reading
+
+Use when you would otherwise read **3+ files**, or **any single file over 400 lines**, just to answer a question.
+
+```
+ask-deepseek --paths <file1> <file2> ... --question "<your question>"
+```
+
+Returns a structured summary. Read the summary — do NOT read the source files yourself.
+
+**Example:**
+```
+ask-deepseek --paths src/main.py src/config.py tests/test_main.py \
+             --question "What environment variables does this app require?"
+```
+
+---
+
+### `deepseek-write` — boilerplate generation
+
+Use for: test files, config scaffolding, docstrings, repetitive patterns, first-draft documentation.
+
+```
+deepseek-write --spec "<what to generate>" --context <reference_file> --target <output_path>
+```
+
+Review the output and make only surgical edits. Do NOT write these files from scratch yourself.
+
+**Example:**
+```
+deepseek-write --spec "pytest test file for the auth module" \
+               --context src/auth.py \
+               --target tests/test_auth.py
+```
+
+---
+
+### `extract-chat` + `ask-deepseek` — documentation updates
+
+Use after feature sessions to update docs without re-reading conversation context directly.
+
+```
+extract-chat ~/.claude/projects/<project-slug>/session.jsonl -o /tmp/chat.txt
+ask-deepseek --paths /tmp/chat.txt <doc_file> \
+             --question "Read the chat. What updates are needed to the doc? Give exact edits."
+```
+
+Apply the edits. Do NOT write documentation by re-reading conversation context yourself.
+
+---
+
+### When NOT to delegate
+
+- Tasks under ~2000 tokens (delegation overhead isn't worth it)
+- Debugging, architecture decisions, safety-critical logic
+- Anything requiring careful reasoning or connecting context across multiple concerns
+- When you need exact line numbers for an edit (read the file directly instead)
+- When the answer requires understanding *intent*, not just *content*
